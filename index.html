@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NC Address Lookup</title>
+<meta name="description" content="Type a North Carolina address and get its state House, state Senate, and congressional districts, voting precinct, county, and more. Free public data, no API keys.">
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #fff; --ink: #1b1d22; --muted: #5d636e; --line: #e2e2dd;
+    --accent: #1f5fbf; --accent-ink: #fff; --hl: #eef3fc; --bad: #a3261b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121418; --card: #1b1e24; --ink: #ecedf0; --muted: #9aa1ad; --line: #2d3139;
+      --accent: #6ea2f5; --accent-ink: #0d1117; --hl: #233044; --bad: #ff8a7a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: clamp(1.75rem, 5vw, 2.4rem); line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .lede { color: var(--muted); margin: 0 0 28px; max-width: 60ch; }
+  a { color: var(--accent); }
+
+  form { display: flex; gap: 8px; }
+  .field { position: relative; flex: 1; min-width: 0; }
+  input {
+    width: 100%; font: inherit; font-size: 17px; padding: 12px 14px; min-height: 48px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button {
+    font: inherit; font-weight: 600; padding: 0 18px; min-height: 48px; border: 0; border-radius: 8px;
+    background: var(--accent); color: var(--accent-ink); cursor: pointer; white-space: nowrap;
+  }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .ac {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; margin: 0; padding: 4px 0;
+    list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .12);
+  }
+  .ac li { padding: 10px 14px; cursor: pointer; overflow-wrap: anywhere; }
+  .ac li[aria-selected="true"], .ac li:hover { background: var(--hl); }
+
+  .status { min-height: 1.5em; margin: 12px 0 0; color: var(--muted); }
+  .status.bad { color: var(--bad); }
+  .hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+  .hint button {
+    background: none; color: var(--accent); padding: 0; min-height: 0; font-weight: 400;
+    text-decoration: underline; cursor: pointer;
+  }
+
+  #out[hidden] { display: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 24px; overflow: hidden; }
+  .verified { padding: 18px 20px; border-bottom: 1px solid var(--line); }
+  .verified p { margin: 0; }
+  .verified .addr { font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
+  .verified .meta { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+  .big { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .big div { padding: 16px 20px; }
+  .big div + div { border-left: 1px solid var(--line); }
+  .big dt { font-size: 13px; color: var(--muted); }
+  .big dd { margin: 0; font-size: clamp(1.9rem, 7vw, 2.6rem); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+
+  .rows { margin: 0; padding: 6px 20px 10px; }
+  .rows div { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .rows div:first-child { border-top: 0; }
+  .rows dt { color: var(--muted); }
+  .rows dd { margin: 0; overflow-wrap: anywhere; }
+  .rows small { color: var(--muted); }
+  .num { font-family: var(--mono); font-size: 14px; }
+
+  details { border-top: 1px solid var(--line); }
+  summary { padding: 12px 20px; cursor: pointer; color: var(--muted); }
+  pre { margin: 0; padding: 0 20px 20px; font: 12.5px/1.45 var(--mono); overflow-x: auto; }
+
+  .about { margin-top: 40px; color: var(--muted); font-size: 15px; }
+  .about h2 { font-size: 15px; color: var(--ink); margin: 24px 0 6px; }
+  .about p, .about ul { margin: 0 0 8px; }
+  .about ul { padding-left: 20px; }
+
+  @media (max-width: 560px) {
+    main { padding-top: 32px; }
+    form { flex-direction: column; }
+    .big div { padding: 12px 12px; }
+    .rows { padding: 4px 16px 8px; }
+    .rows div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .verified { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>NC Address Lookup</h1>
+  <p class="lede">Type a North Carolina address. You'll get its state House, state Senate, and congressional districts, its voting precinct, county, city limits, school district, and census geography. It runs entirely in your browser on free public data, with no API keys.</p>
+
+  <form id="f" autocomplete="off" novalidate>
+    <div class="field">
+      <label class="sr" for="addr">Street address</label>
+      <input id="addr" name="addr" type="text" placeholder="Start with the house number" inputmode="text"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addr-list" spellcheck="false">
+      <ul class="ac" id="addr-list" role="listbox" hidden></ul>
+    </div>
+    <button type="submit" id="go">Look up</button>
+  </form>
+  <p class="hint">Try <button type="button" id="ex">16 W Jones St, Raleigh</button> (the Legislative Building).</p>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+
+  <section id="out" class="card" hidden aria-labelledby="out-h">
+    <h2 class="sr" id="out-h">Results</h2>
+    <div class="verified">
+      <p class="addr" id="r-addr"></p>
+      <p class="meta" id="r-meta"></p>
+    </div>
+    <dl class="big">
+      <div><dt>NC House</dt><dd id="r-house"></dd></div>
+      <div><dt>NC Senate</dt><dd id="r-senate"></dd></div>
+      <div><dt>US House</dt><dd id="r-us"></dd></div>
+    </dl>
+    <dl class="rows" id="r-rows"></dl>
+    <details>
+      <summary>Raw result (JSON)</summary>
+      <pre id="r-json"></pre>
+    </details>
+  </section>
+
+  <section class="about">
+    <h2>How it works</h2>
+    <ul>
+      <li>Suggestions and the verified address come from <a href="https://www.nconemap.gov/">NC OneMap</a>'s AddressNC geocoder, built on the state's address points.</li>
+      <li>Districts, county, city limits, school district, and census geography come from the <a href="https://geocoding.geo.census.gov/geocoder/">US Census geocoder</a>.</li>
+      <li>The voting precinct comes from the NC State Board of Elections precinct map, served by NC OneMap.</li>
+    </ul>
+    <p>Nothing you type is stored. It goes straight from your browser to those three public services. The code and a full write-up are <a href="https://github.com/bowline/nc-address-lookup">on GitHub</a>.</p>
+    <p>Districts come from official maps, but always confirm your ballot and polling place with the <a href="https://vt.ncsbe.gov/RegLkup/">State Board of Elections voter search</a>.</p>
+    <p><small>Address data: NC Center for Geographic Information and Analysis, NC OneMap. Precincts: NC State Board of Elections, via NC OneMap. Districts and census geography: US Census Bureau.</small></p>
+  </section>
+</main>
+
+<script type="module">
+import { suggest, lookup } from './nc-lookup.js';
+
+const form = document.getElementById('f');
+const input = document.getElementById('addr');
+const list = document.getElementById('addr-list');
+const btn = document.getElementById('go');
+const status = document.getElementById('status');
+const out = document.getElementById('out');
+const $ = (id) => document.getElementById(id);
+
+let items = [], active = -1, picked = null, timer = null, seq = 0, ctrl = null;
+
+// Suggestions come back in capitals: "16 WEST JONES STREET, RALEIGH, NC, 27601".
+const title = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\bNc\b/, 'NC')
+  .replace(/, NC, (\d{5})$/, ', NC $1').replace(/, NC, [A-Za-z .'-]+$/, ', NC');   // "RALEIGH, NC, 27601" -> "Raleigh, NC 27601"
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function render() {
+  list.innerHTML = items.map((it, i) =>
+    `<li role="option" id="opt-${i}" aria-selected="${i === active}">${esc(title(it.text))}</li>`).join('');
+  list.hidden = !items.length;
+  input.setAttribute('aria-expanded', String(!!items.length));
+  if (active >= 0) input.setAttribute('aria-activedescendant', `opt-${active}`);
+  else input.removeAttribute('aria-activedescendant');
+}
+function close() { items = []; active = -1; render(); }
+function pick(i) {
+  const it = items[i]; if (!it) return;
+  picked = it; input.value = title(it.text); close(); run(it);
+}
+
+input.addEventListener('input', () => {
+  picked = null; clearTimeout(timer);
+  const q = input.value;
+  timer = setTimeout(async () => {
+    const my = ++seq;
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    try {
+      const res = await suggest(q, { signal: ctrl.signal });
+      if (my !== seq) return;                       // a newer keystroke won
+      items = res; active = -1; render();
+    } catch (e) { if (e.name !== 'AbortError') close(); }
+  }, 180);
+});
+input.addEventListener('keydown', (e) => {
+  if (list.hidden) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; render(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); }
+  else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(active); }
+  else if (e.key === 'Escape') close();
+});
+list.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus in the input
+list.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) pick([...list.children].indexOf(li)); });
+input.addEventListener('blur', () => setTimeout(close, 120));
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = input.value.trim();
+  if (!q) { say('Enter a street address.', true); return; }
+  close(); run(picked || q);
+});
+$('ex').addEventListener('click', () => { input.value = '16 W Jones St, Raleigh, NC 27601'; picked = null; run(input.value); });
+
+function say(msg, bad) { status.textContent = msg; status.classList.toggle('bad', !!bad); }
+
+async function run(q) {
+  btn.disabled = true; say('Looking it up…');
+  try {
+    const r = await lookup(q);
+    show(r); say('');
+  } catch (err) {
+    out.hidden = true;
+    say(err.message === 'notnc' ? 'That address is not in North Carolina.'
+      : err.message === 'nomatch' ? 'Couldn’t find that address. Check the house number and street, or pick a suggestion.'
+      : 'One of the public services didn’t answer. Try again in a moment.', true);
+  } finally { btn.disabled = false; }
+}
+
+function show(r) {
+  const a = r.address, d = r.districts, l = r.local, c = r.census;
+  $('r-addr').textContent = title(a.matched);
+  const kind = a.type === 'PointAddress' ? 'Matched to an address point'
+    : a.type === 'StreetAddress' ? 'Placed along the street (estimated)' : a.type || '';
+  $('r-meta').textContent = [kind, a.source].filter(Boolean).join(' · ');
+  $('r-house').textContent = d.ncHouse ?? '–';
+  $('r-senate').textContent = d.ncSenate ?? '–';
+  $('r-us').textContent = d.usHouse ?? '–';
+
+  const osm = `https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=17/${a.lat}/${a.lon}`;
+  const rows = [
+    ['ZIP code', a.zip ? `${a.zip}${a.zip4 ? '-' + a.zip4 : ''}` : c.zcta ? `${c.zcta} <small>(Census ZIP area)</small>` : null],
+    ['County', l.county ? `${esc(l.county.name)} <small class="num">FIPS ${l.county.fips}</small>` : null],
+    ['City or town limits', l.municipality ? esc(l.municipality.name)
+      : `Outside city or town limits${a.city ? ` <small>(mailing city: ${esc(title(a.city))})</small>` : ''}`],
+    ['Township', esc(l.township) || null],
+    ['Voting precinct', r.precinct ? `${esc(r.precinct.name)} <small>(${esc(title(r.precinct.county))} County) · <a href="https://vt.ncsbe.gov/RegLkup/">find your polling place</a></small>` : null],
+    ['School district', esc(l.schoolDistrict) || null],
+    ['Congress', d.congress ? `US House map for the ${d.congress} Congress` : null],
+    ['Census tract', c.tract ? `${esc(c.tract.name)} <small class="num">${c.tract.geoid}</small>` : null],
+    ['Census block', c.block ? `<span class="num">${c.block}</span>` : null],
+    ['Metro area', esc(c.metro) || null],
+    ['Coordinates', `<a class="num" href="${osm}">${a.lat.toFixed(6)}, ${a.lon.toFixed(6)}</a>`],
+  ].filter(([, v]) => v);
+  $('r-rows').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  const { layers, ...censusRest } = c;
+  $('r-json').textContent = JSON.stringify({ ...r, census: censusRest }, null, 2);
+  out.hidden = false;
+}
+</script>
+</body>
+</html>
