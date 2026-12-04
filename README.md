@@ -1,6 +1,6 @@
 # NC Address Lookup
 
-Type a North Carolina address and get back:
+Start typing a North Carolina address and it suggests real addresses as you go, down to the house number, including rural addresses that most geocoders miss. Pick one and you get back:
 
 - **Districts:** NC House, NC Senate, and US House
 - **Your voting precinct**
